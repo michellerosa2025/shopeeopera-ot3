@@ -1,0 +1,120 @@
+// Configurações e API
+const apiKey = ""; // Insira sua chave aqui para uso local
+
+// 1. FUNÇÃO DE PERSISTÊNCIA (Local Storage)
+function saveToLocalStorage() {
+    const data = getOperationalData();
+    localStorage.setItem('shopee_t3_report_data', JSON.stringify(data));
+}
+
+function loadFromLocalStorage() {
+    const savedData = localStorage.getItem('shopee_t3_report_data');
+    if (savedData) {
+        const data = JSON.parse(savedData);
+        document.querySelectorAll('[data-field]').forEach(el => {
+            const fieldName = el.getAttribute('data-field');
+            if (data[fieldName] !== undefined) {
+                el.innerText = data[fieldName];
+            }
+        });
+        calculateProgress();
+    }
+}
+
+// 2. COMUNICAÇÃO COM IA
+async function callGemini(prompt, systemPrompt) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+    const payload = {
+        contents: [{ parts: [{ text: prompt }] }],
+        systemInstruction: { parts: [{ text: systemPrompt }] }
+    };
+
+    try {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        return result.candidates?.[0]?.content?.parts?.[0]?.text;
+    } catch (e) {
+        throw new Error("Erro na conexão com IA.");
+    }
+}
+
+// 3. LÓGICA DE NEGÓCIO E UI
+function getOperationalData() {
+    const data = {};
+    document.querySelectorAll('[data-field]').forEach(el => {
+        data[el.getAttribute('data-field')] = el.innerText.trim();
+    });
+    return data;
+}
+
+function calculateProgress() {
+    const cleanNum = (str) => parseInt(str.replace(/\D/g, '')) || 0;
+    const volume = cleanNum(document.getElementById('volume-val').innerText);
+    const meta = cleanNum(document.getElementById('meta-val-card').innerText) || 1;
+    
+    const pct = Math.min((volume / meta) * 100, 100);
+    const progressBar = document.getElementById('progress-bar');
+    progressBar.style.width = pct + '%';
+    
+    // Feedback visual de cor baseado na meta
+    if(pct < 50) progressBar.className = "h-full bg-red-500 transition-all duration-500";
+    else if(pct < 90) progressBar.className = "h-full bg-yellow-500 transition-all duration-500";
+    else progressBar.className = "h-full bg-green-500 transition-all duration-500";
+}
+
+async function analyzeOperation() {
+    const btn = document.getElementById('ai-btn');
+    const feedback = document.getElementById('ai-feedback');
+    const responseText = document.getElementById('ai-response-text');
+    const data = getOperationalData();
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> ANALISANDO...';
+    
+    const prompt = `Analise objetivamente: Volume ${data.volume_total} vs Meta ${data.meta}. Efetivo: ${data.efetivo} com ${data.faltas} faltas. Insumos: ${data.insumos}. Identifique risco operacional e sugira 1 ação.`;
+    const system = "Você é um Supervisor de Operações Logísticas. Seja direto, use bullet points e tom profissional.";
+
+    try {
+        const response = await callGemini(prompt, system);
+        feedback.classList.remove('hidden');
+        responseText.innerText = response;
+    } catch (err) {
+        alert("Erro ao analisar. Verifique sua chave de API.");
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '✨ ANALISAR OPERAÇÃO';
+    }
+}
+
+// 4. EVENT LISTENERS E INICIALIZAÇÃO
+document.addEventListener('DOMContentLoaded', () => {
+    loadFromLocalStorage();
+    
+    // Salva automaticamente ao perder o foco de qualquer campo editável
+    document.querySelectorAll('.editable-field').forEach(field => {
+        field.addEventListener('input', calculateProgress); // Atualiza barra em tempo real
+        field.addEventListener('blur', saveToLocalStorage); // Salva no storage ao sair do campo
+    });
+
+    // Atualização do Relógio
+    setInterval(() => {
+        const now = new Date();
+        const timeStr = now.toLocaleString('pt-BR', { 
+            weekday: 'long', day: '2-digit', month: 'short', 
+            hour: '2-digit', minute: '2-digit' 
+        }).toUpperCase();
+        document.getElementById('current-time').innerText = timeStr;
+        if(document.getElementById('print-date')) document.getElementById('print-date').innerText = timeStr;
+    }, 1000);
+});
+
+function resetFields() {
+    if(confirm("Deseja realmente limpar todos os dados do turno?")) {
+        localStorage.removeItem('shopee_t3_report_data');
+        location.reload();
+    }
+}
